@@ -107,7 +107,7 @@ const MemoView = forwardRef<MemoViewHandle, MemoViewProps>((props, ref) => {
 
   useImperativeHandle(ref, () => ({ openEditor }), [openEditor]);
 
-  const isInMemoDetailPage = isMemoDetailPath(location.pathname, memoData.name);
+  const isInMemoDetailPage = isMemoDetailPath(location.pathname, memoData.name, memoData);
   const showCommentPreview = !isInMemoDetailPage && computeCommentAmount(memoData) > 0;
 
   // The card width is only needed by the share-image dialog. Keep feed cards

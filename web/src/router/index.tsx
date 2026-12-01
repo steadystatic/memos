@@ -147,6 +147,7 @@ export const routeConfig: RouteObject[] = [
                           { path: "map", element: <MemoMap /> },
                         ],
                       },
+                      { path: ":handle", element: <MemoDetail /> },
                       { path: "*", element: <NotFound /> },
                     ],
                   },

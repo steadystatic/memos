@@ -18,6 +18,7 @@ import {
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { getMemoDetailPath } from "@/router/routes";
 import { State } from "@/types/proto/api/common_pb";
 import { useTranslate } from "@/utils/i18n";
 import { createMemoNavigationState } from "../MemoView/navigation";
@@ -72,7 +73,7 @@ const MemoActionMenu = (props: MemoActionMenuProps) => {
       closeOnClick
       className={MENU_ROW_CLASSES.item}
       render={
-        <Link to={`/${memo.name}`} state={parentPage !== undefined ? createMemoNavigationState(parentPage) : undefined} viewTransition />
+        <Link to={getMemoDetailPath(memo)} state={parentPage !== undefined ? createMemoNavigationState(parentPage) : undefined} viewTransition />
       }
     >
       <ArrowUpRightIcon className="mu-icon" />

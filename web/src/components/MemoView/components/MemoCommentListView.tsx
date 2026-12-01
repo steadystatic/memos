@@ -13,6 +13,7 @@ import { useUsersByNames } from "@/hooks/useUserQueries";
 import { MEMO_COMMENTS_ANCHOR_ID } from "@/lib/memo-comments";
 import { extractMemoIdFromName } from "@/lib/resource-names";
 import { cn } from "@/lib/utils";
+import { getMemoDetailPath } from "@/router/routes";
 import { useTranslate } from "@/utils/i18n";
 import UserAvatar from "../../UserAvatar";
 import { useMemoViewContext, useMemoViewDerived } from "../MemoViewContext";
@@ -48,6 +49,8 @@ const MemoCommentListView: React.FC = () => {
     return null;
   }
 
+  const memoDetailPath = getMemoDetailPath(memo);
+
   return (
     <section
       ref={viewportRef}
@@ -61,7 +64,7 @@ const MemoCommentListView: React.FC = () => {
           return (
             <div key={comment.name} className={cn(METADATA_ROW_BOX_CLASSES, "h-6")}>
               <Link
-                to={`/${memo.name}#${uid}`}
+                to={`${memoDetailPath}#${uid}`}
                 state={createMemoNavigationState(parentPage)}
                 viewTransition
                 className={METADATA_ROW_LABEL_CLASSES}
@@ -84,7 +87,7 @@ const MemoCommentListView: React.FC = () => {
         })}
         {commentAmount > COMMENT_PREVIEW_LIMIT && (
           <Link
-            to={`/${memo.name}#${MEMO_COMMENTS_ANCHOR_ID}`}
+            to={`${memoDetailPath}#${MEMO_COMMENTS_ANCHOR_ID}`}
             state={createMemoNavigationState(parentPage)}
             viewTransition
             className={METADATA_COMPACT_ROW_CLASSES}

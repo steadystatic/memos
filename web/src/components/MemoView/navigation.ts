@@ -1,4 +1,5 @@
-import { ROUTES } from "@/router/routes";
+import { matchPath } from "react-router-dom";
+import { isSpaceMemoHandle, ROUTES, SPACE_MEMO_ROUTE_PATTERN } from "@/router/routes";
 
 export interface MemoNavigationState {
   from: string;
@@ -30,9 +31,13 @@ export const isMemoResourcePath = (pathname: string): boolean => {
   }
 
   const directMemoPrefix = "/memos/";
-  if (!normalizedPath.startsWith(directMemoPrefix)) return false;
-  const memoID = normalizedPath.slice(directMemoPrefix.length);
-  return memoID.length > 0 && !memoID.includes("/");
+  if (normalizedPath.startsWith(directMemoPrefix)) {
+    const memoID = normalizedPath.slice(directMemoPrefix.length);
+    return memoID.length > 0 && !memoID.includes("/");
+  }
+
+  const spaceMemoMatch = matchPath({ path: SPACE_MEMO_ROUTE_PATTERN, caseSensitive: false }, normalizedPath);
+  return Boolean(spaceMemoMatch && isSpaceMemoHandle(spaceMemoMatch.params.handle));
 };
 
 export const createMemoNavigationState = (from: string): MemoNavigationState => ({ from });
@@ -45,9 +50,15 @@ export const resolveMemoDetailOrigin = (state: unknown, options: ResolveMemoDeta
 };
 
 /** Whether the current route is the canonical detail page for this memo. */
-export const isMemoDetailPath = (pathname: string, memoName: string): boolean => {
+export const isMemoDetailPath = (pathname: string, memoName: string, memo?: { space?: string; handle?: string }): boolean => {
   const normalizedPath = normalizePathname(pathname);
   if (normalizedPath === `/${memoName}`.toLowerCase()) return true;
+  if (memo?.handle && isSpaceMemoHandle(memo.handle)) {
+    const spaceMemoMatch = matchPath({ path: SPACE_MEMO_ROUTE_PATTERN, caseSensitive: false }, normalizedPath);
+    if (spaceMemoMatch?.params.handle?.toLowerCase() === memo.handle.toLowerCase()) {
+      return true;
+    }
+  }
   return normalizedPath.startsWith(`${ROUTES.SHARED_MEMO}/`) && isMemoResourcePath(normalizedPath);
 };
 

@@ -27,6 +27,70 @@ export type RouteKey = keyof typeof ROUTES;
 export type RoutePath = (typeof ROUTES)[RouteKey];
 
 export const SPACE_ROUTE_PATTERN = "/spaces/:spaceUid";
+export const SPACE_MEMO_ROUTE_PATTERN = `${SPACE_ROUTE_PATTERN}/:handle`;
+
+const SPACE_KEY_RE = /^[a-z0-9](?:[a-z0-9-]{0,14}[a-z0-9])?$/;
+const MAX_INT32 = 2_147_483_647;
+
+export interface ParsedSpaceMemoHandle {
+  spaceKey: string;
+  memoSeq: number;
+  commentSeq?: number;
+}
+
+const parsePositiveInt32 = (value: string): number | null => {
+  if (!/^[1-9]\d*$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed <= MAX_INT32 ? parsed : null;
+};
+
+/**
+ * Parses a Space memo handle ("haymakr-12") or comment handle ("haymakr-12-3"),
+ * matching the server's identifier.ParseHandle / ParseCommentHandle grammar.
+ */
+export const parseSpaceMemoHandle = (rawHandle: string): ParsedSpaceMemoHandle | null => {
+  const handle = rawHandle.trim().toLowerCase();
+  const lastDash = handle.lastIndexOf("-");
+  if (lastDash <= 0 || lastDash === handle.length - 1) return null;
+  const lastNum = parsePositiveInt32(handle.slice(lastDash + 1));
+  if (lastNum === null) return null;
+
+  const prefix = handle.slice(0, lastDash);
+  // Check comment handle ("<spaceKey>-<memoSeq>-<commentSeq>") before memo handle.
+  const prevDash = prefix.lastIndexOf("-");
+  if (prevDash > 0 && prevDash < prefix.length - 1) {
+    const memoSeq = parsePositiveInt32(prefix.slice(prevDash + 1));
+    const key = prefix.slice(0, prevDash);
+    if (memoSeq !== null && SPACE_KEY_RE.test(key)) {
+      return { spaceKey: key, memoSeq, commentSeq: lastNum };
+    }
+  }
+
+  if (!SPACE_KEY_RE.test(prefix)) return null;
+  return { spaceKey: prefix, memoSeq: lastNum };
+};
+
+export const isSpaceMemoHandle = (handle?: string): boolean => Boolean(handle && parseSpaceMemoHandle(handle) !== null);
+
+/** Canonical detail path for a memo: `/spaces/<spaceUid>/<handle>` when in a Space with a handle, else `/<memo.name>`. */
+export const getMemoDetailPath = (memo: { name: string; space?: string; handle?: string }): string => {
+  if (memo.space && memo.handle && isSpaceMemoHandle(memo.handle)) {
+    const spaceUid = extractSpaceUidFromName(memo.space);
+    if (spaceUid) {
+      return `/spaces/${encodeURIComponent(spaceUid)}/${encodeURIComponent(memo.handle)}`;
+    }
+  }
+  return `/${memo.name}`;
+};
+
+/** Whether a resolved memo belongs to the Space named in a `/spaces/:spaceUid/:handle` URL (by UID or Space key). */
+export const memoMatchesSpaceRoute = (memo: { space?: string; handle?: string }, spaceUid: string): boolean => {
+  const target = spaceUid.trim().toLowerCase();
+  if (!target) return false;
+  if (memo.space && extractSpaceUidFromName(memo.space).toLowerCase() === target) return true;
+  const parsed = memo.handle ? parseSpaceMemoHandle(memo.handle) : null;
+  return parsed?.spaceKey === target;
+};
 
 /** Collection pages that exist both globally and beneath a Space. */
 const COLLECTION_ROUTE_PATTERNS = [ROUTES.HOME, ROUTES.EXPLORE, ROUTES.ATTACHMENTS, CALENDAR_ROUTE_PATTERN, ROUTES.MAP];

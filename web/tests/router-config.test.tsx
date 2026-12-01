@@ -52,10 +52,15 @@ describe("router configuration", () => {
     expect(types).toContain(SpaceRoute);
     expect(findByPath(routeConfig, SPACE_ROUTE_PATTERN)).toBeDefined();
   });
-  it("keeps unknown Space subroutes outside collection pages", () => {
-    const matches = matchRoutes(routeConfig, "/spaces/product/unknown");
-    expect(matches?.at(-1)?.route.path).toBe("*");
-    expect(matches?.map(({ route }) => elementType(route))).not.toContain(SpaceRoute);
+  it("routes single-segment Space handles outside SpaceRoute and keeps deeper unknown subroutes on *", () => {
+    const handleMatches = matchRoutes(routeConfig, "/spaces/product/product-12");
+    expect(handleMatches?.at(-1)?.route.path).toBe(":handle");
+    expect(handleMatches?.map(({ route }) => elementType(route))).toContain(RequireAuthRoute);
+    expect(handleMatches?.map(({ route }) => elementType(route))).not.toContain(SpaceRoute);
+
+    const unknownMatches = matchRoutes(routeConfig, "/spaces/product/unknown/extra");
+    expect(unknownMatches?.at(-1)?.route.path).toBe("*");
+    expect(unknownMatches?.map(({ route }) => elementType(route))).not.toContain(SpaceRoute);
   });
 
   it("keeps /auth/callback outside the guest-only guard", () => {

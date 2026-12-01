@@ -9,7 +9,7 @@ import { userKeys } from "@/hooks/useUserQueries";
 import { handleError } from "@/lib/error";
 import { extractMemoIdFromName } from "@/lib/resource-names";
 import { showErrorToast, toast } from "@/lib/toast";
-import { ROUTES } from "@/router/routes";
+import { getMemoDetailPath, parseSpaceMemoHandle, ROUTES } from "@/router/routes";
 import { State } from "@/types/proto/api/common_pb";
 import type { Memo } from "@/types/proto/api/memo_service_pb";
 import { useTranslate } from "@/utils/i18n";
@@ -31,7 +31,7 @@ export const useMemoActionHandlers = ({ memo, parentPage, onEdit, setDeleteDialo
   const { profile } = useInstance();
   const { mutateAsync: updateMemo } = useUpdateMemo(memo.name);
   const { mutateAsync: deleteMemo } = useDeleteMemo();
-  const isInMemoDetailPage = isMemoDetailPath(location.pathname, memo.name);
+  const isInMemoDetailPage = isMemoDetailPath(location.pathname, memo.name, memo);
 
   const memoUpdatedCallback = useCallback(() => {
     // Invalidate user stats to trigger refetch
@@ -110,15 +110,22 @@ export const useMemoActionHandlers = ({ memo, parentPage, onEdit, setDeleteDialo
   }, [memo.name, memo.state, t, isInMemoDetailPage, navigateTo, memoUpdatedCallback, updateMemo]);
 
   const handleCopyLink = useCallback(() => {
-    let host = profile.instanceUrl;
-    if (host === "") {
-      host = window.location.origin;
-    }
+    const host = (profile.instanceUrl || window.location.origin).replace(/\/+$/, "");
     // A comment's link lands on the comment inside its parent memo, as the comment previews do.
-    const path = memo.parent ? `${memo.parent}#${extractMemoIdFromName(memo.name)}` : memo.name;
-    copy(`${host}/${path}`);
+    let path: string;
+    if (memo.parent) {
+      const parsed = memo.handle ? parseSpaceMemoHandle(memo.handle) : null;
+      const parentPath =
+        parsed?.commentSeq !== undefined && memo.space
+          ? getMemoDetailPath({ name: memo.parent, space: memo.space, handle: `${parsed.spaceKey}-${parsed.memoSeq}` })
+          : `/${memo.parent}`;
+      path = `${parentPath}#${extractMemoIdFromName(memo.name)}`;
+    } else {
+      path = getMemoDetailPath(memo);
+    }
+    copy(`${host}${path}`);
     toast.add({ title: t("message.succeed-copy-link"), type: "success" });
-  }, [memo.name, memo.parent, t, profile.instanceUrl]);
+  }, [memo, t, profile.instanceUrl]);
 
   const handleCopyContent = useCallback(() => {
     copy(memo.content);

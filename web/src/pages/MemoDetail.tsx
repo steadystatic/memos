@@ -12,12 +12,13 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useInstance } from "@/contexts/InstanceContext";
 import { MentionResolutionProvider } from "@/contexts/MentionResolutionContext";
 import useMemoDetailError from "@/hooks/useMemoDetailError";
-import { useInfiniteMemoComments, useMemo } from "@/hooks/useMemoQueries";
+import { useInfiniteMemoComments, useMemo, useMemoByHandle } from "@/hooks/useMemoQueries";
 import { useSharedMemo, withShareAttachmentLinks } from "@/hooks/useMemoShareQueries";
 import { LEGACY_MEMO_COMMENTS_ANCHOR_ID, MEMO_COMMENTS_ANCHOR_ID } from "@/lib/memo-comments";
 import { memoNamePrefix } from "@/lib/resource-names";
 import { isMemoBlurred } from "@/lib/tag";
-import { ROUTES } from "@/router/routes";
+import NotFound from "@/pages/NotFound";
+import { buildCollectionPath, getMemoDetailPath, isSpaceMemoHandle, memoMatchesSpaceRoute, ROUTES } from "@/router/routes";
 import type { Attachment } from "@/types/proto/api/attachment_service_pb";
 import { State } from "@/types/proto/api/common_pb";
 import type { Memo } from "@/types/proto/api/memo_service_pb";
@@ -102,12 +103,27 @@ const MemoDetail = () => {
   const handleShareImageOpen = useCallback(() => setShareImageDialogOpen(true), []);
   const handleEdit = useCallback(() => memoViewRef.current?.openEditor(), []);
 
-  // Detect share mode from the route parameter.
+  // Detect share mode or Space handle mode from the route parameters.
   const shareToken = params.token;
   const isShareMode = !!shareToken;
+  const spaceUid = params.spaceUid;
+  const handleParam = params.handle;
+  const isHandleMode = !isShareMode && !params.uid && !!spaceUid && !!handleParam;
+  const isValidHandle = isHandleMode && isSpaceMemoHandle(handleParam);
 
-  // Primary memo fetch — share token or direct name.
-  const memoNameFromParams = params.uid ? `${memoNamePrefix}${params.uid}` : "";
+  // Resolve Space handle first when visiting `/spaces/:spaceUid/:handle`.
+  const {
+    data: memoFromHandle,
+    error: handleError,
+    isLoading: handleLoading,
+    isUnavailable: handleUnavailable,
+    fetchStatus: handleFetchStatus,
+  } = useMemoByHandle(handleParam ?? "", { enabled: isValidHandle });
+  const handleSpaceMismatch = isValidHandle && !!memoFromHandle && !memoMatchesSpaceRoute(memoFromHandle, spaceUid!);
+  const resolvedHandleMemo = handleSpaceMismatch ? undefined : memoFromHandle;
+
+  // Primary memo fetch — share token, direct name, or resolved handle name.
+  const memoNameFromParams = params.uid ? `${memoNamePrefix}${params.uid}` : (resolvedHandleMemo?.name ?? "");
   const {
     data: memoFromDirect,
     error: directError,
@@ -117,13 +133,19 @@ const MemoDetail = () => {
   } = useMemo(memoNameFromParams, { enabled: !isShareMode && !!memoNameFromParams });
   const { data: memoFromShare, error: shareError, isLoading: shareLoading } = useSharedMemo(shareToken ?? "", { enabled: isShareMode });
 
-  const memo = isShareMode ? memoFromShare : memoFromDirect;
-  const error = isShareMode ? shareError : directError;
-  const isLoading = isShareMode ? shareLoading : directLoading;
+  const memo = isShareMode ? memoFromShare : (memoFromDirect ?? resolvedHandleMemo);
+  const error = isShareMode ? shareError : (handleError ?? directError);
+  const isLoading = isShareMode ? shareLoading : (isValidHandle && handleLoading) || directLoading;
   const hasExplicitOrigin =
     !!locationState && typeof locationState === "object" && typeof (locationState as { from?: unknown }).from === "string";
   const resolvedOrigin = resolveMemoDetailOrigin(locationState, { memoArchived: memo?.state === State.ARCHIVED });
-  const parentPage = !hasExplicitOrigin && !currentUser && memo?.state !== State.ARCHIVED ? ROUTES.EXPLORE : resolvedOrigin;
+  const defaultOrigin =
+    !hasExplicitOrigin && isHandleMode && memo?.state !== State.ARCHIVED
+      ? buildCollectionPath(ROUTES.HOME, memo?.space || `spaces/${spaceUid}`)
+      : !hasExplicitOrigin && !currentUser && memo?.state !== State.ARCHIVED
+        ? ROUTES.EXPLORE
+        : resolvedOrigin;
+  const parentPage = defaultOrigin;
   const memoName = memo?.name ?? memoNameFromParams;
   // Keyed by memo so another memo never renders revealed; cleared on leave so returning blurs again.
   const [blurRevealedMemoName, setBlurRevealedMemoName] = useState<string>();
@@ -212,6 +234,11 @@ const MemoDetail = () => {
     el.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [hash, memo, memoName, comments]);
 
+  if (isHandleMode && !isValidHandle) return <NotFound />;
+  if (isValidHandle && (handleSpaceMismatch || (handleUnavailable && handleFetchStatus === "idle" && !handleError))) {
+    return <Navigate to="/404" replace />;
+  }
+
   // Keep the query mounted while revalidating a cached denial. Redirecting
   // earlier would abort the request that could confirm restored access.
   if (!isShareMode && directUnavailable && directFetchStatus === "idle" && !directError) return <Navigate to="/404" replace />;
@@ -262,7 +289,7 @@ const MemoDetail = () => {
               <div className="w-auto inline-block mb-2 md:hidden">
                 <Link
                   className="px-3 py-1 border border-mu-line rounded-mu-lg max-w-xs w-auto mu-body flex flex-row justify-start items-center flex-nowrap text-mu-text-secondary hover:shadow hover:opacity-80"
-                  to={`/${parentMemo.name}`}
+                  to={getMemoDetailPath(parentMemo)}
                   state={createMemoNavigationState(parentPage)}
                   viewTransition
                 >

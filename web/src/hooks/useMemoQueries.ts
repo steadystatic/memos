@@ -19,6 +19,7 @@ import { memoShareKeys } from "@/hooks/useMemoShareQueries";
 import { userKeys } from "@/hooks/useUserQueries";
 import { DEFAULT_LIST_MEMOS_PAGE_SIZE } from "@/lib/constants";
 import { shouldRetry } from "@/lib/query-client";
+import { State } from "@/types/proto/api/common_pb";
 import type { ListMemosRequest, ListMemosResponse, Memo, Reaction } from "@/types/proto/api/memo_service_pb";
 import { ListMemoCommentsRequestSchema, ListMemosRequestSchema, MemoSchema } from "@/types/proto/api/memo_service_pb";
 
@@ -29,6 +30,7 @@ export const memoKeys = {
   list: (filters: Partial<ListMemosRequest>) => [...memoKeys.lists(), filters] as const,
   details: () => [...memoKeys.all, "detail"] as const,
   detail: (name: string) => [...memoKeys.details(), name] as const,
+  byHandle: (handle: string) => [...memoKeys.details(), "handle", handle.trim().toLowerCase()] as const,
   comments: (name: string) => [...memoKeys.all, "comments", name] as const,
   linkMetadata: (url: string) => [...memoKeys.all, "linkMetadata", url] as const,
 };
@@ -286,6 +288,52 @@ export function useInfiniteMemos(request: Partial<ListMemosRequest> = {}, option
 export function useMemo(name: string, options?: { enabled?: boolean }) {
   const query = useQuery({
     ...memoDetailQueryOptions(name),
+    enabled: options?.enabled ?? true,
+  });
+  return { ...query, data: query.data ?? undefined, isUnavailable: query.data === null };
+}
+
+export const memoByHandleQueryOptions = (handle: string) => {
+  const normalized = handle.trim().toLowerCase();
+  const filter = `handle == "${normalized}"`;
+  return queryOptions({
+    queryKey: memoKeys.byHandle(normalized),
+    queryFn: async ({ client, signal }) => {
+      const fetchByState = async (state: State): Promise<Memo | undefined> => {
+        const response = await memoServiceClient.listMemos(
+          create(ListMemosRequestSchema, {
+            filter,
+            state,
+            pageSize: 1,
+          }),
+          { signal },
+        );
+        return response.memos[0];
+      };
+
+      let memo = await fetchByState(State.NORMAL);
+      if (!memo) {
+        try {
+          memo = await fetchByState(State.ARCHIVED);
+        } catch (error) {
+          if (!isMemoUnavailableError(error) && !(error instanceof ConnectError && error.code === Code.Unauthenticated)) {
+            throw error;
+          }
+        }
+      }
+      if (!memo) return null;
+      client.setQueryData(memoKeys.detail(memo.name), memo);
+      return memo;
+    },
+    retry: shouldRetry,
+    staleTime: 1000 * 10,
+    refetchOnMount: (query) => (query.state.data === null ? "always" : true),
+  });
+};
+
+export function useMemoByHandle(handle: string, options?: { enabled?: boolean }) {
+  const query = useQuery({
+    ...memoByHandleQueryOptions(handle),
     enabled: options?.enabled ?? true,
   });
   return { ...query, data: query.data ?? undefined, isUnavailable: query.data === null };
